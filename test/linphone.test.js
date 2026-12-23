@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { after, before } from 'node:test';
@@ -47,7 +48,10 @@ if (process.env.REQUIRE_SIP && !ready) throw new Error('baresip, kamailio or the
 test('real SIP calls', { skip: ready ? false : 'needs baresip, kamailio and the speech models' }, async (t) => {
   // baresip does not use the loopback address.
   const ip = Object.values(networkInterfaces()).flat().find((i) => i.family === 'IPv4' && !i.internal).address;
-  const server = `${ip}:15061`;
+  const port = await new Promise((resolve) => {
+    const probe = createServer().listen(0, ip, () => { const { port: free } = probe.address(); probe.close(() => resolve(free)); });
+  });
+  const server = `${ip}:${port}`;
   const certs = mkdtempSync(join(tmpdir(), 'telebots-sip-'));
   let kamailio;
   let speech;
