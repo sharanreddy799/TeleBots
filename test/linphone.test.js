@@ -8,7 +8,8 @@ import test, { after, before } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { CallService } from '../src/calls.js';
 import { Baresip, CALL_RATE } from '../src/delivery/baresip.js';
-import { callScript, LinphoneDelivery, matchChoice, wav } from '../src/delivery/linphone.js';
+import { callScript, matchChoice } from '../src/conversation.js';
+import { LinphoneDelivery, wav } from '../src/delivery/linphone.js';
 import { fromPcm16, Speech, splitForSpeech } from '../src/speech.js';
 import { openDb } from '../src/store.js';
 
@@ -21,7 +22,13 @@ test('the script names the bot and explains the keys', () => {
 
 test('a spoken choice is matched, and anything else is passed on unchanged', () => {
   assert.equal(matchChoice('Wait, please.', ['Deploy', 'Wait']), 'Wait');
-  assert.equal(matchChoice('Wait until Monday.', ['Deploy', 'Wait']), 'Wait until Monday.');
+  assert.equal(matchChoice('Wait please, and...', ['Deploy', 'Wait']), 'Wait');
+  assert.equal(matchChoice('OK.', ['OK', 'Wait']), 'OK');
+  assert.equal(matchChoice('Deploy.', ['Deploy it', 'Wait']), 'Deploy it');
+  for (const said of ['Wait until Monday.', "Don't deploy.", 'Deploy, no, wait.', 'Thank you.']) {
+    assert.equal(matchChoice(said, ['Deploy', 'Wait']), said);
+  }
+  assert.equal(matchChoice('Run.', ['Run it', 'Run the']), 'Run.');
 });
 
 test('long text is split without losing words', () => {
@@ -92,7 +99,7 @@ test('real SIP calls', { skip: ready ? false : 'needs baresip, kamailio and the 
 
   function service(t) {
     const calls = new CallService({
-      db: openDb(':memory:'), methods: [delivery], ringSeconds: 40, maxOpenSeconds: 90,
+      db: openDb(':memory:'), order: [delivery], ringSeconds: 40, maxOpenSeconds: 90,
       perBotPerHour: 100, perDay: 100, quietHours: null, timeZone: 'UTC',
     });
     t.after(() => calls.close());

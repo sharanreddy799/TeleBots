@@ -112,7 +112,10 @@ export class Baresip extends EventEmitter {
   }
 
   async #launch(bin, port) {
-    this.process = spawn(bin, ['-4', '-f', this.dir], { stdio: ['ignore', 'pipe', 'pipe'] });
+    this.process = spawn(bin, ['-4', '-f', this.dir], {
+      // It needs nothing from our environment, which can hold other services' keys.
+      env: { PATH: process.env.PATH, HOME: this.dir }, stdio: ['ignore', 'pipe', 'pipe'],
+    });
     this.running = true;
     this.log = '';
     for (const stream of [this.process.stdout, this.process.stderr]) {

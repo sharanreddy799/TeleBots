@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { CallError, CallService } from '../src/calls.js';
 import { inQuietHours, parseQuietHours } from '../src/quiet-hours.js';
 import { openDb } from '../src/store.js';
@@ -13,7 +14,7 @@ function setup(t, options = {}) {
   const method = fakeMethod();
   const clock = { now: Date.parse('2026-12-23T18:00:00Z') };
   const calls = new CallService({
-    db: openDb(':memory:'), methods: [method], ringSeconds: 30, maxOpenSeconds: 60, perBotPerHour: 3,
+    db: openDb(':memory:'), order: [method], ringSeconds: 30, maxOpenSeconds: 60, perBotPerHour: 3,
     perDay: 5, quietHours: null, timeZone: 'UTC', now: () => clock.now, ...options,
   });
   t.after(() => calls.close());
@@ -81,7 +82,7 @@ test('the first method to answer stops the others, and one broken method is not 
   const broken = { name: 'broken', ring() { throw new Error('offline'); }, stop() {} };
   const [first, second] = [fakeMethod('first'), fakeMethod('second')];
   t.mock.method(console, 'error', () => {});
-  const { calls } = setup(t, { methods: [broken, first, second] });
+  const { calls } = setup(t, { order: [broken, first], alongside: [second] });
   const { call_id } = calls.place('a', { message: 'one' });
   await new Promise(setImmediate);
   assert.equal((await calls.get('a', call_id)).status, 'ringing');
@@ -89,10 +90,53 @@ test('the first method to answer stops the others, and one broken method is not 
   assert.deepEqual([first.stopped, second.stopped], [[], [call_id]]);
 });
 
+test('methods ring in turn, and all of them together count as one call', async (t) => {
+  const [first, second] = [fakeMethod('first'), fakeMethod('second')];
+  const page = fakeMethod('page');
+  const { calls } = setup(t, { order: [first, second], alongside: [page], ringSeconds: 0.1, perDay: 1 });
+  const { call_id } = calls.place('a', { message: 'one' });
+  assert.deepEqual([first, second, page].map((m) => m.rung.length), [1, 0, 1]);
+  await sleep(150);
+  assert.deepEqual([first, second, page].map((m) => m.rung.length), [1, 1, 1]);
+  assert.deepEqual(first.stopped, [call_id], 'only one of them rings at a time');
+  assert.equal(first.on.answered(), false, 'too late');
+  assert.equal(second.on.answered(), true);
+  assert.equal(page.on.replied('not on this device'), false);
+  assert.equal(second.on.replied('yes'), true);
+  assert.equal((await calls.get('a', call_id)).reply, 'yes');
+  assert.throws(() => calls.place('a', { message: 'two' }), refused('rate_limited'));
+});
+
+test('voicemail moves on to the next method, and declining does not', async (t) => {
+  const [first, second] = [fakeMethod('first'), fakeMethod('second')];
+  const { calls } = setup(t, { order: [first, second] });
+  const one = calls.place('a', { message: 'one' });
+  first.on.answered();
+  assert.equal(first.on.unanswered(), true);
+  assert.equal((await calls.get('a', one.call_id)).answered_at, null);
+  assert.equal(second.rung.length, 1);
+  second.on.unanswered();
+  assert.equal((await calls.get('a', one.call_id)).status, 'missed');
+  const two = calls.place('a', { message: 'two' });
+  first.on.declined();
+  assert.equal((await calls.get('a', two.call_id)).status, 'declined');
+  assert.equal(second.rung.length, 1);
+});
+
+test('a method that cannot ring gives the next one its turn at once', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const broken = { name: 'broken', async ring() { throw new Error('offline'); }, stop() {} };
+  const phone = fakeMethod('phone');
+  const { calls } = setup(t, { order: [broken, phone] });
+  calls.place('a', { message: 'one' });
+  await sleep(10);
+  assert.equal(phone.rung.length, 1);
+});
+
 test('a call fails when no method can ring', async (t) => {
   t.mock.method(console, 'error', () => {});
   const broken = { name: 'broken', async ring() { throw new Error('offline'); }, stop() {} };
-  const { calls } = setup(t, { methods: [broken] });
+  const { calls } = setup(t, { order: [broken] });
   const { call_id } = calls.place('a', { message: 'one' });
   assert.equal((await calls.get('a', call_id, 5000)).status, 'failed');
 });
@@ -100,7 +144,7 @@ test('a call fails when no method can ring', async (t) => {
 test('a call that could not be put through does not use up the day', async (t) => {
   t.mock.method(console, 'error', () => {});
   const broken = { name: 'broken', async ring() { throw new Error('offline'); }, stop() {} };
-  const { calls } = setup(t, { methods: [broken], perBotPerHour: 3, perDay: 1 });
+  const { calls } = setup(t, { order: [broken], perBotPerHour: 3, perDay: 1 });
   for (let i = 0; i < 3; i++) await calls.get('a', calls.place('a', { message: 'one' }).call_id, 5000);
   assert.throws(() => calls.place('a', { message: 'one' }), refused('rate_limited'));
   calls.place('b', { message: 'one' });

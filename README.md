@@ -2,13 +2,13 @@
 
 Let your bots call you over the internet, for free.
 
-A bot sends a short message. This server rings your phone through [Linphone](https://www.linphone.org/), a free app for iPhone and Android, speaks the message, and gives the bot your answer as text. If you don't want to install an app, an open browser page can ring instead.
+A bot sends a short message. This server rings you, speaks the message, and gives the bot your answer as text. It can ring your normal phone number, the free [Linphone](https://www.linphone.org/) app, or an open browser page.
 
 - **Built for bots with nobody watching.** Bots connect by MCP or plain HTTP, so a scheduled run can call you.
 - **Only you can be called.** Bots never choose who to ring.
-- **No call charges.** Speech runs on your computer with small open-source models.
+- **No call charges.** Linphone and the page are free. Normal phone calls use [Pingram's free plan](https://www.pingram.io/pricing), which has a monthly limit. Speech runs on your computer with small open-source models.
 
-> **Before you rely on it:** Linphone has an open bug where many calls to a *locked iPhone* never ring. Calls to a real phone and calls from a real Grok Bot have not been tested yet. See [what is tested](#what-is-tested).
+> **Before you rely on it:** Linphone has an open bug where many calls to a *locked iPhone* never ring, so a normal phone call is the safer choice there. Calls to a real phone, calls through the real Pingram service and calls from a real Grok Bot have not been tested yet. See [what is tested](#what-is-tested).
 
 ## Start it
 
@@ -32,6 +32,51 @@ curl -s http://localhost:8787/api/calls \
   -d '{"message": "This is a test call."}'
 ```
 
+## Choose how it rings
+
+| | Normal phone call | Linphone app | Browser page |
+| --- | --- | --- | --- |
+| Install on your phone | Nothing | One app | Nothing |
+| Locked phone | Rings like any call | Unreliable on iPhone | Does not ring |
+| Where it works | US and Canada numbers | Anywhere with internet | Anywhere with internet |
+| Free limit | 100 call minutes a month, or fewer with spoken replies | None | None |
+| How you answer | Voice | Keypad or voice | Tap, type or voice |
+
+You can set up more than one. `RING` in `.env` sets the order:
+
+```bash
+RING=linphone,pingram   # Linphone first, then your phone number if you don't pick up
+```
+
+Each one rings for 45 seconds before the next starts. Declining a Linphone call stops there, but if voicemail picks up, the next one rings. An open browser page always rings too. Leave `RING` empty to use everything you set up, Linphone first.
+
+**The daily limit counts requests, not rings.** If Linphone and then your phone ring for the same message, that is one call. A call counts even if you miss it. It doesn't count only when nothing could ring at all.
+
+## Ring your normal phone number
+
+1. Create a free account at [pingram.io](https://www.pingram.io/) and copy your API key. In December 2026 the free plan needed no card.
+2. In `.env`, fill in:
+
+```bash
+PINGRAM_API_KEY=your-key
+OWNER_PHONE=+13125550123   # your own number
+```
+
+3. Prove the number is yours. This calls it, reads out a 6-digit code, and asks you to type it:
+
+```bash
+docker compose up --build --detach
+docker compose exec telebots npm run -s verify-phone
+```
+
+Bots can't ring the number until you do this, and changing the number means doing it again. No bot can see or set it.
+
+When it rings, wait for the beep and say your answer. Save the number that calls you as a contact, so call screening lets it through.
+
+**If replies don't work:** Pingram's docs describe live calls, but don't say whether the free plan includes them. If Pingram refuses one, the server makes a call that only reads the message out. The bot is then told that you will answer in chat. Set `PHONE_REPLIES=no` to always do this, which also uses less of your free minutes.
+
+**Good to know:** Pingram and the phone network can hear these calls. Whoever picks up your phone can answer, and a short voicemail greeting can be mistaken for you. The bot is then usually told that nobody replied.
+
 ## Ring your phone with Linphone
 
 1. Create **two** free accounts at [subscribe.linphone.org](https://subscribe.linphone.org/register/email), with two different email addresses. One is for the server and one is for you.
@@ -45,7 +90,7 @@ OWNER_SIP=my-name@sip.linphone.org         # your account
 
 3. Install Linphone on your phone. Choose the **Linphone account** sign-in, not the third-party SIP one, and use **your** account.
 4. Allow notifications and the microphone. On Android, also turn off battery saving for Linphone.
-5. Run `docker compose up --build` again. It should print `Linphone: signed in as …`.
+5. Run `docker compose up --build` again. It should print `linphone: signed in and ready`.
 
 Don't sign in to the server's account on your phone, or calls may go to the wrong place.
 
@@ -55,6 +100,7 @@ When it rings, you hear: "This is Grok. The website update failed. Press 1 for g
 
 | | Unlocked | Locked | Silent or Focus |
 | --- | --- | --- | --- |
+| Normal phone call | Rings | Rings | Follows your phone's settings |
 | Linphone on iPhone | Should ring | Meant to ring like a normal call, but **unreliable today** | Focus applies as it does to calls. Silent mode not tested |
 | Linphone on Android | Should ring | Meant to ring; battery saving can block it | Follows your phone's settings. Not tested |
 | Browser page | Rings while open | Does not ring | Don't rely on it |
@@ -157,7 +203,7 @@ A finished call looks like this:
 }
 ```
 
-`status` is `ringing` or `answered` while the call is going. It ends as `acknowledged`, `replied`, `ended` (you hung up without answering), `declined`, `missed` or `failed`. A refused call returns `quiet_hours`, `rate_limited` or `busy`; the first two include when to try again.
+`status` is `ringing` or `answered` while the call is going. It ends as `acknowledged`, `replied`, `delivered` (read out on a call that can't take a reply), `ended` (answered, but no reply), `declined`, `missed` or `failed`. A refused call returns `quiet_hours`, `rate_limited` or `busy`; the first two include when to try again.
 
 ## Call rules
 
@@ -165,12 +211,12 @@ Set these in `.env`:
 
 | Setting | Default | |
 | --- | --- | --- |
-| `CALLS_PER_DAY` | `2` | All bots together, reset at midnight. Calls that failed to ring don't count |
+| `CALLS_PER_DAY` | `2` | All bots together, reset at midnight. [What counts](#choose-how-it-rings) |
 | `QUIET_HOURS` | `22:00-08:00` | No calls in this window. Leave it empty for none |
 | `URGENT_IN_QUIET_HOURS` | `no` | `yes` lets calls marked urgent through at night |
 | `TIMEZONE` | `America/Chicago` | Used for quiet hours and the daily limit |
-| `MAX_CALL_SECONDS` | `30` | Longest Linphone call. The page stays open for 5 minutes so you can type |
-| `RING_SECONDS` | `45` | How long it rings |
+| `MAX_CALL_SECONDS` | `30` | Longest Linphone call or phone call with replies. The page stays open for 5 minutes so you can type |
+| `RING_SECONDS` | `45` | How long each method rings |
 | `CALLS_PER_BOT_PER_HOUR` | `6` | |
 
 ## Manage bots
@@ -185,9 +231,10 @@ You hear the bot's name when it calls, so give each bot its own.
 
 ## Security
 
-- Your phone's address is a server setting. A misbehaving bot can only use up the day's calls.
+- Your number and Linphone address are server settings. A misbehaving bot can only use up the day's calls.
+- A phone number must be proven with a spoken code before any bot can ring it. The database keeps a salted hash as proof, not the number.
 - Bot tokens and your sign-in code are stored only as hashes. A bot token can't open the page, and the sign-in code can't place calls.
-- Linphone calls are encrypted, and the server refuses unencrypted ones.
+- Linphone calls are encrypted, and the server refuses unencrypted ones. Normal phone calls are not private from Pingram or the phone company.
 - Calls are kept for 30 days in a local database, including messages and replies. Recordings are deleted when the call ends.
 - Don't send passwords or private data in a message, because someone near you may hear it.
 
@@ -196,6 +243,7 @@ You hear the bot's name when it calls, so give each bot its own.
 | Tested | Not tested yet |
 | --- | --- |
 | Both tools, HTTP, tokens and call rules | A real iPhone or Android phone |
+| Phone calls, spoken replies, voicemail and number checks against a **stand-in** for Pingram, built from its docs | The real Pingram service, and whether its free plan allows replies |
 | Calls to the Linphone **desktop** app through a local call server, with a spoken reply | The public Linphone service |
 | Browser page with typed and spoken replies | Locked phones, silent mode and Focus |
 | The Docker image | A real Grok Bot, in chat or in a routine |
@@ -217,7 +265,7 @@ npm start
 
 Run the tests with `npx playwright install chromium && npm test`. The Linphone tests also need `kamailio` and `kamailio-tls-modules`, and are skipped without them.
 
-To ring some other way, add one file next to `src/delivery/linphone.js` with `ring` and `stop`, and list it in `src/main.js`. Bots won't notice the change.
+To ring some other way, add one file in `src/delivery` and list it in `src/delivery/index.js`, which explains what it needs. Bots won't notice the change.
 
 ## License
 

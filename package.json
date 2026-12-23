@@ -2,7 +2,7 @@
   "name": "telebots",
   "version": "0.1.0",
   "private": true,
-  "description": "Let your bots call you over the internet: REST and MCP in, a ringing Linphone app or browser page out.",
+  "description": "Let your bots call you: REST and MCP in, a ringing phone, Linphone app or browser page out.",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -13,6 +13,7 @@
     "add-bot": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/main.js add-bot",
     "remove-bot": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/main.js remove-bot",
     "reset-owner-code": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/main.js reset-owner-code",
+    "verify-phone": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/main.js verify-phone",
     "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js"
   },
   "dependencies": {
@@ -21,6 +22,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "playwright": "^1.66.1"
+    "playwright": "^1.66.1",
+    "ws": "^8.23.4"
   }
 }

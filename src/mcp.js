@@ -7,7 +7,7 @@ export const waitSeconds = z.number().int().min(0).max(50);
 
 const callResult = z.object({
   call_id: z.string(),
-  status: z.enum(['ringing', 'answered', 'acknowledged', 'replied', 'declined', 'ended', 'missed', 'failed']),
+  status: z.enum(['ringing', 'answered', 'acknowledged', 'replied', 'delivered', 'declined', 'ended', 'missed', 'failed']),
   reply: z.string().nullable(),
   summary: z.string(),
   urgent: z.boolean(),
