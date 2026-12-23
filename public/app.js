@@ -47,8 +47,11 @@ function speak() {
   speechSynthesis.cancel();
   const { bot, message, choices } = call;
   const options = choices.length ? `You can answer: ${choices.join(', or ')}.` : '';
-  speechSynthesis.speak(new SpeechSynthesisUtterance(`This is ${bot}. ${message}\n${options}`));
-  $('no-voice').hidden = speechSynthesis.getVoices().length > 0;
+  const speech = new SpeechSynthesisUtterance(`This is ${bot}. ${message}\n${options}`);
+  $('no-voice').hidden = true;
+  const silent = setTimeout(() => { $('no-voice').hidden = false; }, 3000);
+  speech.onstart = () => clearTimeout(silent);
+  speechSynthesis.speak(speech);
 }
 
 function render(next) {
@@ -199,6 +202,5 @@ $('reply').onsubmit = (event) => {
   act('reply', { text: $('reply-text').value });
 };
 
-speechSynthesis.getVoices();
 const signedIn = await fetch('/api/owner/state?version=0');
 show(signedIn.status === 401 ? 'sign-in' : 'start');

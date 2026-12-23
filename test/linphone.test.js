@@ -142,8 +142,8 @@ test('real SIP calls', { skip: ready ? false : 'needs baresip, kamailio and the 
     const calls = service(t);
     const ringing = phone.next(['CALL_INCOMING'], 30_000);
     const { call_id } = calls.place('Grok', {
-      message: 'The recruiter from Northwind asked for an interview on Friday at 3 in the afternoon and needs an answer within 24 hours. The offer deadline for the other role is also tomorrow. Which one should I confirm?'.slice(0, 200),
-      choices: ['Take the interview', 'Accept the offer', 'Ask for more time'],
+      message: 'The website update from Thursday at 3 in the afternoon failed at the last step, and the site has been slow for 24 hours. The new version also needs a larger database. Which one of these should I do first?'.slice(0, 200),
+      choices: ['Roll back the update', 'Grow the database', 'Wait until morning'],
     });
     await ringing;
     phone.command('accept');
