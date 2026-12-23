@@ -46,6 +46,15 @@ test('waiting returns as soon as the owner replies', async (t) => {
   const result = await waiting;
   assert.equal(result.status, 'replied');
   assert.equal(result.reply, 'Yes');
+  assert.equal(result.summary, 'The owner answered and replied: Yes');
+});
+
+test('a reply outside the choices tells the bot to confirm if unclear', async (t) => {
+  const { calls, method } = setup(t);
+  const { call_id } = calls.place('a', { message: 'Deploy?', choices: ['Yes', 'No'] });
+  method.on.answered();
+  method.on.replied('Yet');
+  assert.match((await calls.get('a', call_id)).summary, /replied: Yet\nThis is not one of the choices/);
 });
 
 test('declining and hanging up are reported differently', async (t) => {

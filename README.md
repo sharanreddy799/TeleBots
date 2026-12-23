@@ -184,7 +184,7 @@ Fields for a call:
 | --- | --- |
 | `message` | Required, up to 200 characters |
 | `urgent` | Optional, `true` or `false` |
-| `choices` | Optional, 2 or 3 short answers such as `["Run it", "Wait"]` |
+| `choices` | Optional, 2 or 3 short answers such as `["Roll it back", "Leave it alone"]`. Phrases are heard more reliably than single words |
 | `wait_seconds` | Optional, 0 to 50. How long to wait for the outcome |
 
 A finished call looks like this:

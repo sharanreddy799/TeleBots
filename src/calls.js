@@ -12,7 +12,8 @@ export const callRequest = z.strictObject({
   urgent: z.boolean().default(false)
     .describe('Marks the call as urgent. It rings during quiet hours only if the owner has allowed that.'),
   choices: z.array(z.string().trim().min(1).max(20)).min(2).max(3).optional()
-    .describe('Optional answers the owner can pick from, for example ["Deploy", "Wait"].'),
+    .describe('Optional answers the owner can pick from, for example ["Roll it back", "Leave it alone"]. '
+      + 'Phrases of two or more words are heard more reliably than single words.'),
 });
 
 export class CallError extends Error {
@@ -255,7 +256,9 @@ export class CallService {
       case 'ringing': return 'Still ringing. Check again with the call_id.';
       case 'answered': return 'The owner answered and has not responded yet. Check again with the call_id.';
       case 'acknowledged': return 'The owner answered and acknowledged the message.';
-      case 'replied': return `The owner answered and replied: ${row.reply}`;
+      case 'replied': return `The owner answered and replied: ${row.reply}${
+        row.choices && !JSON.parse(row.choices).includes(row.reply)
+          ? '\nThis is not one of the choices, so if it is unclear, confirm in chat before acting.' : ''}`;
       case 'declined': return 'The owner declined the call and did not hear the message. Message them in chat instead.';
       case 'delivered': return 'The call was answered and the whole message was read out. '
         + 'This kind of call cannot take a reply, so the owner will answer in chat if one is needed.';

@@ -154,9 +154,10 @@ test('live phone calls', { skip: speech ? false : 'needs the speech models' }, a
 
   await t.test('a spoken choice comes back as that choice', async (t) => {
     const { pingram, ring } = await setup(t, { live: true });
-    pingram.person = { answersAfter: 0, replies: await overThePhone('Wait, please.') };
-    const result = await ring({ message: 'Deploy now?', choices: ['Deploy', 'Wait'] });
-    assert.equal(result.reply, 'Wait');
+    pingram.person = { answersAfter: 0, replies: await overThePhone('Leave it alone.') };
+    const result = await ring({ message: 'Deploy now?', choices: ['Right now', 'Leave it alone'] });
+    assert.equal(result.reply, 'Leave it alone');
+    assert.equal(result.summary, 'The owner answered and replied: Leave it alone');
   });
 
   await t.test('a voicemail greeting is not taken for the owner', async (t) => {
