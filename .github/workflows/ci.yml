@@ -1,0 +1,41 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: >
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          espeak-ng kamailio kamailio-tls-modules libopus-dev libssl-dev zlib1g-dev
+      - uses: actions/cache@v4
+        id: parts
+        with:
+          path: |
+            .baresip
+            models
+          key: parts-${{ hashFiles('scripts/*', 'third_party/**') }}
+      - if: steps.parts.outputs.cache-hit != 'true'
+        run: scripts/build-baresip.sh && scripts/get-models.sh
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm test
+        env:
+          REQUIRE_SIP: '1'
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up --build --detach --wait
+      - run: curl -fsS http://127.0.0.1:8787/healthz && docker compose logs

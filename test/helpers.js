@@ -3,7 +3,7 @@ import { CallService } from '../src/calls.js';
 import { createApp } from '../src/http.js';
 import { Credentials, openDb } from '../src/store.js';
 
-export async function startServer(t, options = {}) {
+export async function startServer(t, { speech, ...options } = {}) {
   const db = openDb(':memory:');
   const credentials = new Credentials(db);
   const browser = new BrowserDelivery();
@@ -11,7 +11,7 @@ export async function startServer(t, options = {}) {
     db, methods: [browser], ringSeconds: 30, maxOpenSeconds: 60, perBotPerHour: 100, perDay: 100,
     quietHours: null, timeZone: 'UTC', ...options,
   });
-  const server = createApp({ calls, browser, credentials, secureCookies: false });
+  const server = createApp({ calls, browser, credentials, speech, secureCookies: false });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => {
     calls.close();

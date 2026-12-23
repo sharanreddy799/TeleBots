@@ -14,7 +14,6 @@ const WAV_HEADER = 44;
 export class LinphoneDelivery {
   name = 'linphone';
   #session = null;
-  goodbyes = {};
 
   /** @param options { bin, account, password, ownerAddress, caFile, nat, speech, maxCallSeconds } */
   constructor(options) {
@@ -31,8 +30,15 @@ export class LinphoneDelivery {
 
   /** Signs in once, so a wrong password shows up at startup instead of at the first call. */
   async check() {
+    this.#prepareGoodbyes().catch(() => {});
     const phone = await this.#signIn();
     await phone.close();
+  }
+
+  #prepareGoodbyes() {
+    this.goodbyes ??= Promise.all(Object.entries(GOODBYES)
+      .map(async ([name, text]) => [`${name}.wav`, wav(await this.#say(text))]));
+    return this.goodbyes;
   }
 
   async ring(call, on) {
@@ -46,15 +52,12 @@ export class LinphoneDelivery {
     try {
       const script = this.#say(callScript(call));
       script.catch(() => {});
-      if (!session.stopped) session.phone = await this.#signIn();
+      if (!session.stopped) session.phone = await this.#signIn(call.bot);
       const { phone } = session;
       if (phone) {
         await phone.write('silence.wav', wav(new Float32Array(CALL_RATE * this.maxCallSeconds)));
         await phone.write('prompt.wav', wav(await script, { beep: true }));
-        for (const [name, text] of Object.entries(GOODBYES)) {
-          this.goodbyes[name] ??= wav(await this.#say(text));
-          await phone.write(`${name}.wav`, this.goodbyes[name]);
-        }
+        for (const [file, data] of await this.#prepareGoodbyes()) await phone.write(file, data);
       }
       if (session.stopped) return;
       await this.#dial(session, on);
@@ -94,8 +97,8 @@ export class LinphoneDelivery {
     return this.speech.resampler(sampleRate, CALL_RATE).flush(samples);
   }
 
-  async #signIn() {
-    const phone = await Baresip.start(this);
+  async #signIn(callerName) {
+    const phone = await Baresip.start(this, callerName);
     try {
       const outcome = phone.next(['REGISTER_OK', 'REGISTER_FAIL'], 15_000);
       phone.signIn();

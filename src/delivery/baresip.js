@@ -16,7 +16,7 @@ const MODULES = ['account', 'aufile', 'auresamp', 'ctrl_tcp', 'g711', 'ice', 'me
  * temporary directory, which close() deletes.
  */
 export class Baresip extends EventEmitter {
-  static async start({ bin, account, password, caFile, nat }) {
+  static async start({ bin, account, password, caFile, nat }, callerName = 'TeleBots') {
     const phone = new Baresip();
     phone.dir = await mkdtemp(join(tmpdir(), 'telebots-'));
     try {
@@ -25,7 +25,7 @@ export class Baresip extends EventEmitter {
       // baresip cannot read stun.linphone.org's answers, so this uses Google's public STUN server.
       const viaNat = wan ? ';medianat=ice;stunserver=stun:stun.l.google.com:19302;rtcp_mux=yes' : '';
       await phone.write('accounts',
-        `<sip:${account};transport=tls>;auth_pass=${password};regint=0;mediaenc=srtp-mand;ptime=20${viaNat}\n`);
+        `"${callerName.replace(/[^\p{L}\p{N} ._-]/gu, '')}" <sip:${account};transport=tls>;auth_pass=${password};regint=0;mediaenc=srtp-mand;ptime=20${viaNat}\n`);
       await phone.write('contacts', '');
       await phone.write('config', [
         `module_path ${join(bin, '../../lib/baresip/modules')}`,
