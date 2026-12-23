@@ -1,0 +1,47 @@
+:root {
+  color-scheme: dark;
+  --bg: #0e1512; --panel: #18221d; --line: #2c3a33; --text: #eef4f0; --muted: #a3b3aa;
+  --green: #1f9d63; --red: #d0453f;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0; min-height: 100dvh; display: flex; flex-direction: column;
+  background: var(--bg); color: var(--text); font: 17px/1.5 system-ui, sans-serif;
+}
+header { display: flex; align-items: center; gap: 10px; padding: 18px 22px; font-weight: 600; }
+main { flex: 1; display: grid; align-content: center; justify-items: center; padding: 16px 22px 72px; }
+.view { width: 100%; max-width: 400px; display: grid; gap: 14px; justify-items: center; text-align: center; }
+h1 { margin: 0; font-size: 28px; line-height: 1.2; overflow-wrap: anywhere; }
+p { margin: 0; color: var(--muted); }
+label { justify-self: start; color: var(--muted); font-size: 15px; }
+input {
+  width: 100%; min-width: 0; padding: 13px 14px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--panel); color: var(--text); font: inherit;
+}
+button {
+  min-height: 48px; padding: 0 20px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--panel); color: var(--text); font: inherit; font-weight: 600; cursor: pointer;
+}
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 3px solid #7fd8ad; outline-offset: 2px; }
+.primary { width: 100%; background: #177a4c; border-color: transparent; }
+.quiet { background: none; border-color: transparent; color: var(--muted); }
+.row { display: flex; gap: 48px; margin-top: 36px; }
+.round { width: 104px; height: 104px; padding: 0; border: 0; border-radius: 50%; color: #fff; }
+.accept { background: #177a4c; }
+.danger { background: #b93a35; }
+.avatar {
+  width: 112px; height: 112px; display: grid; place-items: center; border-radius: 50%;
+  background: var(--green); font-size: 46px; font-weight: 600;
+}
+.ring { animation: ring 1.4s ease-out infinite; }
+@keyframes ring { from { box-shadow: 0 0 0 0 #1f9d6399; } to { box-shadow: 0 0 0 34px #1f9d6300; } }
+.dot { width: 14px; height: 14px; border-radius: 50%; background: var(--green); }
+#message { color: var(--text); font-size: 21px; overflow-wrap: anywhere; }
+#choices { width: 100%; display: grid; gap: 10px; }
+#reply { width: 100%; display: grid; gap: 6px; }
+#speak { width: 100%; }
+.field { display: flex; gap: 8px; width: 100%; }
+#error { min-height: 24px; margin-top: 18px; color: #ff9c96; text-align: center; }
+@media (prefers-reduced-motion: reduce) { .ring { animation: none; } }

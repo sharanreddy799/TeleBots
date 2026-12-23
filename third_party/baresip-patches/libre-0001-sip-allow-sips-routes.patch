@@ -1,0 +1,23 @@
+--- a/src/sip/request.c
++++ b/src/sip/request.c
+@@ -651,7 +651,8 @@
+ 	if (!sip || !met || !uri || !route || !mb)
+ 		return EINVAL;
+ 
+-	if (pl_strcasecmp(&route->scheme, "sip"))
++	if (pl_strcasecmp(&route->scheme, "sip") &&
++	    pl_strcasecmp(&route->scheme, "sips"))
+ 		return ENOSYS;
+ 
+ 	req = mem_zalloc(sizeof(*req), destructor);
+@@ -686,6 +687,10 @@
+ 	if (tp != SIP_TRANSP_NONE) {
+ 		req->tp = tp;
+ 	}
++	else if (!pl_strcasecmp(&route->scheme, "sips")) {
++		req->tp = SIP_TRANSP_TLS;
++		req->tp_selected = true;
++	}
+ 	else if (!msg_param_decode(&route->params, "transport", &pl)) {
+ 
+ 		req->tp = sip_transp_decode(&pl);

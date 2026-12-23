@@ -1,0 +1,22 @@
+--- a/src/ice/comp.c
++++ b/src/ice/comp.c
+@@ -57,16 +57,9 @@
+ 
+ 	if (stun_msg_decode(&msg, mb, &ua)) {
+ 
+-		struct ice_candpair *pair = candpair_find_remote(&icem->validl,
+-								 src);
+-		if (!pair) {
+-			icecomp_printf(comp,
+-			       "dropping unauth application packet from %J\n",
+-			       src);
+-
+-			return true;
+-		}
+-
++		/* Pass media through even before (or without) a validated pair:
++		 * sip.linphone.org's relay sends RTP right away, and SRTP still
++		 * authenticates every packet. */
+ 		return false;
+ 	}
+ 
