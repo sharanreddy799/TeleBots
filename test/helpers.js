@@ -8,7 +8,7 @@ export async function startServer(t, { speech, ...options } = {}) {
   const credentials = new Credentials(db);
   const browser = new BrowserDelivery();
   const calls = new CallService({
-    db, methods: [browser], ringSeconds: 30, maxOpenSeconds: 60, perBotPerHour: 100, perDay: 100,
+    db, order: [browser], ringSeconds: 30, maxOpenSeconds: 60, perBotPerHour: 100, perDay: 100,
     quietHours: null, timeZone: 'UTC', ...options,
   });
   const server = createApp({ calls, browser, credentials, speech, secureCookies: false });

@@ -70,6 +70,12 @@ export function fromPcm16(buffer) {
   return Float32Array.from({ length: buffer.length >> 1 }, (_, i) => buffer.readInt16LE(i * 2) / 32768);
 }
 
+export function toPcm16(samples) {
+  const data = Buffer.alloc(samples.length * 2);
+  samples.forEach((s, i) => data.writeInt16LE(Math.round(Math.max(-1, Math.min(1, s)) * 32767), i * 2));
+  return data;
+}
+
 /** The voice model takes about 500 phonemes at a time, so long sentences are cut at a space. */
 export function splitForSpeech(text) {
   return text.match(/[^.!?\n]+(?:[.!?](?!\s|$)[^.!?\n]*)*[.!?]*/g)

@@ -1,9 +1,9 @@
-import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { createInterface } from 'node:readline/promises';
 import { CallService } from './calls.js';
 import { BrowserDelivery } from './delivery/browser.js';
-import { LinphoneDelivery } from './delivery/linphone.js';
+import { ringingOrder } from './delivery/index.js';
 import { createApp } from './http.js';
+import { OwnerPhone } from './owner-phone.js';
 import { inQuietHours, parseQuietHours } from './quiet-hours.js';
 import { Speech } from './speech.js';
 import { Credentials, openDb } from './store.js';
@@ -17,17 +17,29 @@ function positiveInt(name, fallback) {
   return value;
 }
 
-function linphone(speech) {
-  if (!env.SIP_ACCOUNT && !env.OWNER_SIP) return null;
-  if (!speech) throw new Error('Linphone calls need the speech models. Run scripts/get-models.sh');
-  const bin = resolve(env.BARESIP || '.baresip/bin/baresip');
-  if (!existsSync(bin)) throw new Error(`${bin} is missing. Run scripts/build-baresip.sh`);
-  const nat = env.SIP_NAT || 'linphone';
-  if (!['linphone', 'none'].includes(nat)) throw new Error('SIP_NAT must be linphone or none');
+function setUpRinging(db, speech) {
   const maxCallSeconds = positiveInt('MAX_CALL_SECONDS', 30);
   if (maxCallSeconds < 20) throw new Error('MAX_CALL_SECONDS must be at least 20');
-  return new LinphoneDelivery({ maxCallSeconds, bin, nat, speech, account: env.SIP_ACCOUNT, password: env.SIP_PASSWORD,
-    ownerAddress: env.OWNER_SIP, caFile: env.SIP_CA_FILE || '/etc/ssl/certs/ca-certificates.crt' });
+  const ownerPhone = env.OWNER_PHONE ? new OwnerPhone(db, env.OWNER_PHONE) : null;
+  const browser = new BrowserDelivery();
+  return { browser, ownerPhone, order: ringingOrder(env, browser, { speech, ownerPhone, maxCallSeconds }) };
+}
+
+/** Calls OWNER_PHONE with a code, so nobody can point their bots at someone else's number. */
+async function verifyPhone(db) {
+  const { order, ownerPhone } = setUpRinging(db, await Speech.load(env.MODELS || 'models'));
+  const method = order.find((m) => m.say);
+  if (!method) throw new Error('Set OWNER_PHONE and PINGRAM_API_KEY first');
+  if (ownerPhone.isVerified()) return console.log('OWNER_PHONE is already verified.');
+  console.log('Calling OWNER_PHONE with a 6-digit code.');
+  const terminal = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    const verified = await ownerPhone.verify((...args) => method.say(...args), () => terminal.question('Code: '));
+    if (!verified) throw new Error('That was not the code, so the number is not verified.');
+    console.log('Verified. Bots can now ring this phone.');
+  } finally {
+    terminal.close();
+  }
 }
 
 async function serve(db, credentials) {
@@ -38,11 +50,12 @@ async function serve(db, credentials) {
   inQuietHours(quietHours, timeZone, Date.now());
 
   const speech = await Speech.load(env.MODELS || 'models');
-  const phone = linphone(speech);
-  const browser = new BrowserDelivery();
+  const { order, browser } = setUpRinging(db, speech);
   const calls = new CallService({
     db,
-    methods: phone ? [phone, browser] : [browser],
+    order,
+    // An open page costs nothing, so it always rings along.
+    alongside: [browser],
     ringSeconds: positiveInt('RING_SECONDS', 45),
     // The page can stay open longer than a call, so there is time to type.
     maxOpenSeconds: 300,
@@ -59,13 +72,12 @@ async function serve(db, credentials) {
     console.log(`TeleBots is running at ${publicUrl}`);
     console.log(quietHours
       ? `Quiet hours: ${env.QUIET_HOURS ?? DEFAULT_QUIET_HOURS} (${timeZone})` : 'Quiet hours: off');
-    if (phone) {
-      phone.check().then(
-        () => console.log(`Linphone: signed in as ${phone.account}, will ring ${phone.ownerAddress}`),
-        (err) => console.error(`Linphone calls will fail: ${err.message}`),
+    console.log(`Rings: ${order.map((m) => m.name).join(', then ')}`);
+    for (const method of order) {
+      method.check?.().then(
+        (text) => console.log(`${method.name}: ${text}`),
+        (err) => console.error(`${method.name} calls will fail: ${err.message}`),
       );
-    } else {
-      console.log('Linphone: not set up, so only the open page can ring');
     }
     if (!credentials.hasOwner()) {
       console.log('\nShown once, so save them now:');
@@ -77,7 +89,7 @@ async function serve(db, credentials) {
     process.on(signal, () => {
       calls.close();
       server.close(async () => {
-        await phone?.close();
+        await Promise.all(order.map((method) => method.close?.()));
         process.exit(0);
       });
       server.closeAllConnections();
@@ -93,7 +105,8 @@ try {
   else if (command === 'add-bot' && name) console.log(credentials.addBot(name));
   else if (command === 'remove-bot' && name) console.log(credentials.removeBot(name) ? 'Removed.' : 'No such bot.');
   else if (command === 'reset-owner-code') console.log(credentials.resetOwnerCode());
-  else throw new Error('Usage: main.js [add-bot NAME | remove-bot NAME | reset-owner-code]');
+  else if (command === 'verify-phone') await verifyPhone(db);
+  else throw new Error('Usage: main.js [add-bot NAME | remove-bot NAME | reset-owner-code | verify-phone]');
 } catch (err) {
   console.error(err.message);
   process.exitCode = 1;

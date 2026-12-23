@@ -1,11 +1,26 @@
+import { existsSync } from 'node:fs';
 import { open } from 'node:fs/promises';
-import { fromPcm16, HEARD_RATE } from '../speech.js';
+import { resolve } from 'node:path';
+import { callScript, Ears, GOODBYE_SECONDS, GOODBYES, matchChoice, prompt } from '../conversation.js';
+import { fromPcm16, toPcm16 } from '../speech.js';
 import { Baresip, CALL_RATE } from './baresip.js';
 
-/** Time kept free at the end of a call to write down the reply and say goodbye. */
-const GOODBYE_SECONDS = 3;
-const GOODBYES = { sent: 'Sent. Goodbye.', acknowledged: 'Got it. Goodbye.', nothing: 'No reply heard. Goodbye.' };
 const WAV_HEADER = 44;
+
+/** How src/delivery/index.js sets this method up. */
+export const linphone = {
+  name: 'linphone',
+  settings: ['SIP_ACCOUNT', 'SIP_PASSWORD', 'OWNER_SIP'],
+  create(env, { speech, maxCallSeconds }) {
+    if (!speech) throw new Error('Linphone calls need the speech models. Run scripts/get-models.sh');
+    const bin = resolve(env.BARESIP || '.baresip/bin/baresip');
+    if (!existsSync(bin)) throw new Error(`${bin} is missing. Run scripts/build-baresip.sh`);
+    const nat = env.SIP_NAT || 'linphone';
+    if (!['linphone', 'none'].includes(nat)) throw new Error('SIP_NAT must be linphone or none');
+    return new LinphoneDelivery({ maxCallSeconds, bin, nat, speech, account: env.SIP_ACCOUNT, password: env.SIP_PASSWORD,
+      ownerAddress: env.OWNER_SIP, caFile: env.SIP_CA_FILE || '/etc/ssl/certs/ca-certificates.crt' });
+  },
+};
 
 /**
  * Rings the owner's Linphone app with a real SIP call, speaks the message, and takes a key press
@@ -33,6 +48,7 @@ export class LinphoneDelivery {
     this.#prepareGoodbyes().catch(() => {});
     const phone = await this.#signIn();
     await phone.close();
+    return 'signed in and ready';
   }
 
   #prepareGoodbyes() {
@@ -121,7 +137,7 @@ export class LinphoneDelivery {
     if (session.stopped) return;
     if (type === 'CALL_ESTABLISHED') session.talking = on.answered();
     else if (/^(486|600|603)\b/.test(reason)) on.declined();
-    else throw new Error(`${this.ownerAddress} could not be reached: ${reason}`);
+    else throw new Error(`the owner's Linphone could not be reached: ${reason}`);
   }
 
   /** Speaks, listens and hangs up, all within maxCallSeconds of the owner answering. */
@@ -130,7 +146,9 @@ export class LinphoneDelivery {
     const { phone } = session;
     const { choices } = call;
     const { promise: over, resolve: end, reject } = Promise.withResolvers();
-    const ears = new Ears(phone.path('heard.wav'), this.speech);
+    const recording = new Recording(phone.path('heard.wav'));
+    const ears = new Ears(this.speech, CALL_RATE);
+    const hear = async () => ears.hear(await recording.read());
     let listening = false;
     let lastWords = false;
 
@@ -155,7 +173,7 @@ export class LinphoneDelivery {
     const wrapUp = async () => {
       if (lastWords) return;
       if (listening) {
-        await ears.hear();
+        await hear();
         ears.finish();
         if (await passOnReply()) return;
       }
@@ -165,7 +183,8 @@ export class LinphoneDelivery {
     phone.on('END_OF_FILE', inTurn(async () => {
       if (lastWords) return end();
       if (listening) return;
-      await ears.skip();
+      await recording.read();
+      ears.reset();
       play('silence');
       listening = true;
     }));
@@ -182,7 +201,7 @@ export class LinphoneDelivery {
     phone.on('exit', end);
     const listen = setInterval(inTurn(async () => {
       if (!listening || lastWords) return;
-      await ears.hear();
+      await hear();
       await passOnReply();
     }), 200);
     const lastChance = setTimeout(inTurn(wrapUp), (this.maxCallSeconds - GOODBYE_SECONDS) * 1000);
@@ -197,53 +216,16 @@ export class LinphoneDelivery {
   }
 }
 
-/** Follows the growing recording of the owner's side of the call. */
-class Ears {
+/** Reads the owner's side of the call from the file it is being recorded to. */
+class Recording {
   #position = WAV_HEADER;
-  #rest = new Float32Array(0);
 
-  constructor(path, speech) {
+  constructor(path) {
     this.path = path;
-    this.vad = speech.listener();
-    this.resampler = speech.resampler(CALL_RATE, HEARD_RATE);
   }
 
-  /** Ignores everything up to now, such as talking over the message. */
-  async skip() {
-    await this.#read();
-    this.#rest = new Float32Array(0);
-    this.vad.reset();
-    this.vad.clear();
-  }
-
-  async hear() {
-    const samples = this.resampler.resample(await this.#read());
-    const all = new Float32Array(this.#rest.length + samples.length);
-    all.set(this.#rest);
-    all.set(samples, this.#rest.length);
-    let at = 0;
-    for (; at + 512 <= all.length; at += 512) this.vad.acceptWaveform(all.slice(at, at + 512));
-    this.#rest = all.slice(at);
-  }
-
-  finish() {
-    this.vad.flush();
-  }
-
-  /** Returns what was said, or null if there is no finished speech yet. */
-  take() {
-    const parts = [];
-    while (!this.vad.isEmpty()) {
-      parts.push(this.vad.front(false).samples);
-      this.vad.pop();
-    }
-    if (!parts.length) return null;
-    const all = new Float32Array(parts.reduce((n, p) => n + p.length, 0));
-    parts.reduce((n, p) => { all.set(p, n); return n + p.length; }, 0);
-    return all;
-  }
-
-  async #read() {
+  /** Returns what was added since the last read. */
+  async read() {
     const file = await open(this.path);
     try {
       const { size } = await file.stat();
@@ -257,21 +239,6 @@ class Ears {
   }
 }
 
-export function callScript({ bot, message, choices, urgent }) {
-  const end = /[.!?]$/.test(message) ? '' : '.';
-  const keys = choices.length
-    ? `${choices.map((choice, i) => `Press ${i + 1} for ${choice}.`).join(' ')} Or answer after the beep.`
-    : 'Press 1 for got it, or reply after the beep.';
-  return `This is ${bot}${urgent ? ', with an urgent message' : ''}. ${message}${end} ${keys}`;
-}
-
-/** "Wait." or "wait please" picks the choice "Wait". Anything longer is passed on as it was said. */
-export function matchChoice(heard, choices) {
-  const words = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-  const said = words(heard).replace(/^(um|uh|okay|ok) | (please|thanks|thank you)$/g, '');
-  return choices.find((choice) => words(choice) === said) ?? heard;
-}
-
 function sipAddress(name, value = '') {
   const address = value.trim().replace(/^sips?:/, '');
   if (!/^[\w.+-]+@[\w.-]+(:\d+)?$/.test(address)) {
@@ -280,18 +247,9 @@ function sipAddress(name, value = '') {
   return address;
 }
 
-/** A 16-bit mono WAV file. The short silence first keeps the start from being cut off. */
-export function wav(samples, { beep = false } = {}) {
-  const lead = CALL_RATE * 0.5;
-  const tail = CALL_RATE * (beep ? 0.6 : 0.3);
-  const data = Buffer.alloc((lead + samples.length + tail) * 2);
-  samples.forEach((s, i) => data.writeInt16LE(Math.round(Math.max(-1, Math.min(1, s)) * 32767), (lead + i) * 2));
-  if (beep) {
-    const from = lead + samples.length + CALL_RATE * 0.3;
-    for (let i = 0; i < CALL_RATE * 0.25; i++) {
-      data.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 880 * i) / CALL_RATE) * 9000), (from + i) * 2);
-    }
-  }
+/** A 16-bit mono WAV file. */
+export function wav(samples, options) {
+  const data = toPcm16(prompt(samples, CALL_RATE, options));
   const header = Buffer.alloc(WAV_HEADER);
   header.write('RIFF', 0);
   header.writeUInt32LE(36 + data.length, 4);
