@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1512">
+<title>TeleBots</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header><img src="/icon.svg" alt="" width="28" height="28"> TeleBots</header>
+<main>
+  <form id="sign-in" class="view" hidden>
+    <h1>Sign in</h1>
+    <p>Enter the sign-in code from the server's first start.</p>
+    <label for="code">Sign-in code</label>
+    <input id="code" type="password" autocomplete="current-password" required>
+    <button class="primary">Sign in</button>
+  </form>
+
+  <section id="start" class="view" hidden>
+    <h1>Ready to take calls?</h1>
+    <p>Your browser needs one tap before it can play the ringtone and voice.</p>
+    <button id="start-button" class="primary">Turn on calls</button>
+  </section>
+
+  <section id="idle" class="view" hidden>
+    <div class="dot" aria-hidden="true"></div>
+    <h1>Waiting for calls</h1>
+    <p>This page only rings while it is open on an unlocked screen. Linphone rings a locked phone.</p>
+    <p id="last" class="note"></p>
+  </section>
+
+  <section id="ringing" class="view" hidden>
+    <div class="avatar ring" aria-hidden="true"></div>
+    <h1 class="caller"></h1>
+    <p id="kind"></p>
+    <div class="row">
+      <button id="decline" class="round danger">Decline</button>
+      <button id="answer" class="round accept">Answer</button>
+    </div>
+  </section>
+
+  <section id="talking" class="view" hidden>
+    <div class="avatar" aria-hidden="true"></div>
+    <h1 class="caller"></h1>
+    <p id="message"></p>
+    <p id="no-voice" class="note" hidden>This browser has no voice installed, so please read the message.</p>
+    <button id="again" class="quiet">Say it again</button>
+    <div id="choices"></div>
+    <button id="acknowledge" class="primary">Got it</button>
+    <form id="reply">
+      <label for="reply-text">Or reply in your own words</label>
+      <div class="field"><input id="reply-text" maxlength="1000" autocomplete="off" required><button>Send</button></div>
+      <button id="speak" type="button" hidden>Speak your reply</button>
+    </form>
+    <button id="hangup" class="quiet">Hang up</button>
+  </section>
+  <p id="error" role="alert"></p>
+</main>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
