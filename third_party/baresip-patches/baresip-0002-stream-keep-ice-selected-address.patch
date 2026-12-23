@@ -1,0 +1,15 @@
+--- a/src/stream.c
++++ b/src/stream.c
+@@ -872,7 +872,11 @@
+ 	rtprecv_enable_mux(s->rx, s->rtcp_mux);
+ 
+ 	mtx_lock(s->tx.lock);
+-	if (bundle_state(stream_bundle(s)) != BUNDLE_MUX) {
++	/* Once ICE has picked a pair, keep sending to it: the peer's re-INVITE
++	 * answer can carry a default address (e.g. its srflx) that the checks
++	 * showed to be unreachable. */
++	if (bundle_state(stream_bundle(s)) != BUNDLE_MUX &&
++	    !(s->mnat && s->mnat_connected)) {
+ 		sa_cpy(&s->tx.raddr_rtp, sdp_media_raddr(s->sdp));
+ 
+ 		if (s->rtcp_mux)

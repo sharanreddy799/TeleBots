@@ -1,0 +1,88 @@
+--- a/modules/ice/ice.c
++++ b/modules/ice/ice.c
+@@ -3,6 +3,7 @@
+  *
+  * Copyright (C) 2010 Alfred E. Heggestad
+  */
++#include <string.h>
+ #include <re.h>
+ #include <baresip.h>
+ 
+@@ -25,8 +26,10 @@
+ 
+ static struct {
+ 	enum ice_policy policy;
++	bool remote_relay_only;
+ } ice = {
+-	ICE_POLICY_ALL
++	ICE_POLICY_ALL,
++	false
+ };
+ 
+ struct mnat_sess {
+@@ -730,6 +733,18 @@
+ 
+ 	if (err) {
+ 		warning("ice: connectivity check failed: %m\n", err);
++
++		/* Fall back to the default candidates from the SDP (Linphone's
++		 * relay address) instead of leaving the call without media. */
++		m->complete = true;
++
++		if (m->connh && sa_isset(sdp_media_raddr(m->sdpm), SA_ALL)) {
++			info("ice: %s: using default candidate %J\n",
++			     sdp_media_name(m->sdpm),
++			     sdp_media_raddr(m->sdpm));
++			m->connh(sdp_media_raddr(m->sdpm), NULL, m->arg);
++		}
++		return;
+ 	}
+ 	else {
+ 		const struct ice_cand *cand1, *cand2;
+@@ -864,7 +879,9 @@
+ 		goto out;
+ 
+ 	icem_conf(m->icem)->debug  = LEVEL_DEBUG == log_level_get();
+-	icem_conf(m->icem)->rc	   = 4;
++	/* With only the relay pair left (ice_remote_relay_only), give it plenty
++	 * of retransmits so it gets through while the peer is still checking. */
++	icem_conf(m->icem)->rc	   = ice.remote_relay_only ? 7 : 2;
+ 	icem_conf(m->icem)->policy = ice.policy;
+ 
+ 	debug("ice: policy = %s\n",
+@@ -916,6 +933,14 @@
+ static bool media_attr_handler(const char *name, const char *value, void *arg)
+ {
+ 	struct mnat_media *m = arg;
++
++	/* ice_remote_relay_only: only pair with the peer's relay candidates.
++	 * Its host/srflx checks never succeed from here and run first, one at
++	 * a time, which leaves the relay check too late. */
++	if (ice.remote_relay_only && 0 == str_casecmp(name, "candidate") &&
++	    !strstr(value, " typ relay"))
++		return false;
++
+ 	return 0 != icem_sdp_decode(m->icem, name, value);
+ }
+ 
+@@ -996,6 +1021,10 @@
+ 	/* NOTE: this must be done before starting conncheck */
+ 	sdp_media_rattr_apply(mm->sdpm, NULL, media_attr_handler, mm);
+ 
++	if (ice.remote_relay_only && 0 == str_casecmp(name, "candidate") &&
++	    !strstr(value, " typ relay"))
++		return;
++
+ 	int err = icem_sdp_decode(mm->icem, name, value);
+ 	if (err) {
+ 		warning("ice: sdp decode failed (%m)\n", err);
+@@ -1035,6 +1064,9 @@
+ 	if (0 == str_cmp(policy, "relay"))
+ 		ice.policy = ICE_POLICY_RELAY;
+ 
++	(void)conf_get_bool(conf_cur(), "ice_remote_relay_only",
++			    &ice.remote_relay_only);
++
+ 	return 0;
+ }
+ 

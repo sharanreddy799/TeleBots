@@ -1,0 +1,18 @@
+services:
+  telebots:
+    build: .
+    init: true
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      HOST: 0.0.0.0
+      PORT: 8787
+    # Only this computer can reach the server. Put an HTTPS tunnel in front of it for Grok Bot.
+    ports: ["127.0.0.1:8787:8787"]
+    volumes: ["data:/app/data"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+volumes:
+  data:
